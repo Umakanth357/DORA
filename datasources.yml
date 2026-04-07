@@ -1,0 +1,38 @@
+# =============================================================
+# GRAFANA — AUTO-PROVISIONED DATASOURCES
+# Both datasources available on first boot, no manual setup.
+# =============================================================
+
+apiVersion: 1
+
+datasources:
+
+  # ----- POSTGRES (DORA Metrics) -----
+  - name: DORA-Postgres
+    type: postgres
+    uid: dora-postgres
+    url: postgres:5432
+    user: ${POSTGRES_USER}
+    secureJsonData:
+      password: ${POSTGRES_PASSWORD}
+    jsonData:
+      database: ${POSTGRES_DB}
+      sslmode: disable
+      maxOpenConns: 10
+      maxIdleConns: 2
+      connMaxLifetime: 14400
+      postgresVersion: 1500
+      timescaledb: false
+    isDefault: true
+    editable: false
+
+  # ----- PROMETHEUS (APM Metrics) -----
+  - name: DORA-Prometheus
+    type: prometheus
+    uid: dora-prometheus
+    url: http://prometheus:9090
+    access: proxy
+    isDefault: false
+    editable: false
+    jsonData:
+      timeInterval: "15s"

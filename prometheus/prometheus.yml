@@ -1,0 +1,34 @@
+# =============================================================
+# PROMETHEUS CONFIG
+# Scrapes: Node Exporter, Pushgateway, itself
+# Retention: 90 days (set in docker-compose)
+# =============================================================
+
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+
+scrape_configs:
+
+  # Prometheus self-monitoring
+  - job_name: "prometheus"
+    static_configs:
+      - targets: ["localhost:9090"]
+
+  # Host system metrics (CPU, memory, disk, network)
+  - job_name: "node-exporter"
+    static_configs:
+      - targets: ["node-exporter:9100"]
+
+  # Fake APM metrics pushed by dummy-data-seeder and fake-apm-exporter
+  # V2: Real apps push their metrics here via the same pushgateway
+  - job_name: "pushgateway"
+    honor_labels: true   # Keep labels set by the pushing job
+    static_configs:
+      - targets: ["pushgateway:9091"]
+
+  # DevLake internal metrics (optional, for monitoring DevLake itself)
+  - job_name: "devlake"
+    static_configs:
+      - targets: ["devlake:8080"]
+    metrics_path: "/api/metrics"
