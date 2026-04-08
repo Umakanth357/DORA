@@ -2,9 +2,6 @@ version: "3.8"
 
 # =============================================================
 # DORA METRICS PLATFORM — Full Stack
-# Services: DevLake, PostgreSQL, Grafana, Prometheus,
-#           Pushgateway, Node Exporter, Fake APM Exporter,
-#           Dummy Data Seeder
 # =============================================================
 
 networks:
@@ -17,9 +14,9 @@ volumes:
   prometheus-data:
   devlake-data:
 
-# ---------------------------------------------------------
-# ENVIRONMENT DEFAULTS (override in .env file)
-# ---------------------------------------------------------
+# -------------------------------------------------------------
+# ENV DEFAULTS
+# -------------------------------------------------------------
 x-postgres-env: &postgres-env
   POSTGRES_USER: ${POSTGRES_USER:-dora}
   POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-dorapassword}
@@ -31,9 +28,7 @@ x-db-url: &db-url
 services:
 
   # ===========================================================
-  # 1. POSTGRESQL — Central DORA Database
-  #    All normalized data lands here.
-  #    DevLake writes here. Grafana reads from here.
+  # 1. POSTGRES
   # ===========================================================
   postgres:
     image: postgres:15-alpine
@@ -45,7 +40,7 @@ services:
       <<: *postgres-env
     volumes:
       - postgres-data:/var/lib/postgresql/data
-      - ./init-db:/docker-entrypoint-initdb.d   # SQL init scripts run on first boot
+      - ./init-db:/docker-entrypoint-initdb.d
     ports:
       - "5432:5432"
     healthcheck:
@@ -55,12 +50,10 @@ services:
       retries: 5
 
   # ===========================================================
-  # 2. APACHE DEVLAKE — Connector Orchestrator
-  #    Pulls from GitHub, GitLab, Bitbucket, Jenkins etc.
-  #    Normalizes schema. Writes DORA metrics to Postgres.
+  # 2. DEVLAKE
   # ===========================================================
   devlake:
-    image: apache/devlake:latest
+    image: apache/devlake:v0.21.1
     container_name: dora-devlake
     restart: unless-stopped
     networks:
@@ -75,17 +68,15 @@ services:
     volumes:
       - devlake-data:/app/logs
     ports:
-      - "8080:8080"   # DevLake REST API
+      - "8080:8080"
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:8080/api/ping"]
+      test: ["CMD-SHELL", "wget --spider -q http://localhost:8080/api/ping || exit 1"]
       interval: 15s
       timeout: 5s
       retries: 10
 
   # ===========================================================
-  # 3. DEVLAKE CONFIG UI — Web UI to configure connectors
-  #    Add GitHub token here. Add GitLab/Bitbucket tomorrow.
-  #    No code needed to add a new source tool.
+  # 3. DEVLAKE UI
   # ===========================================================
   devlake-config-ui:
     image: apache/devlake-config-ui:latest
@@ -98,12 +89,10 @@ services:
     environment:
       DEVLAKE_ENDPOINT: http://devlake:8080
     ports:
-      - "4000:4000"   # Open in browser to configure connections
+      - "4000:4000"
 
   # ===========================================================
-  # 4. GRAFANA — Business Dashboard
-  #    Reads from Postgres (DORA metrics) + Prometheus (APM)
-  #    DORA dashboard auto-provisioned on first boot.
+  # 4. GRAFANA
   # ===========================================================
   grafana:
     image: grafana/grafana:latest
@@ -119,7 +108,6 @@ services:
       GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD:-admin123}
       GF_INSTALL_PLUGINS: grafana-piechart-panel
       GF_USERS_ALLOW_SIGN_UP: "false"
-      # Postgres datasource
       POSTGRES_HOST: postgres
       POSTGRES_PORT: 5432
       POSTGRES_DB: ${POSTGRES_DB:-doradb}
@@ -127,20 +115,18 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-dorapassword}
     volumes:
       - grafana-data:/var/lib/grafana
-      - ./grafana/provisioning:/etc/grafana/provisioning   # auto-provision datasources + dashboards
+      - ./grafana/provisioning:/etc/grafana/provisioning
       - ./grafana/dashboards:/var/lib/grafana/dashboards
     ports:
       - "3000:3000"
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:3000/api/health"]
+      test: ["CMD-SHELL", "wget --spider -q http://localhost:3000/api/health || exit 1"]
       interval: 10s
       timeout: 5s
       retries: 5
 
   # ===========================================================
-  # 5. PROMETHEUS — APM Metrics Store
-  #    Scrapes Node Exporter + Fake APM Exporter
-  #    Grafana reads from this for error rate, uptime, MTTR
+  # 5. PROMETHEUS
   # ===========================================================
   prometheus:
     image: prom/prometheus:latest
@@ -156,19 +142,16 @@ services:
     command:
       - "--config.file=/etc/prometheus/prometheus.yml"
       - "--storage.tsdb.path=/prometheus"
-      - "--storage.tsdb.retention.time=90d"   # Keep 90 days to match dummy data range
+      - "--storage.tsdb.retention.time=90d"
       - "--web.enable-lifecycle"
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:9090/-/healthy"]
+      test: ["CMD-SHELL", "wget --spider -q http://localhost:9090/-/healthy || exit 1"]
       interval: 10s
       timeout: 5s
       retries: 5
 
   # ===========================================================
-  # 6. PROMETHEUS PUSHGATEWAY
-  #    Dummy data seeder pushes fake APM metrics here.
-  #    Tomorrow real apps push their metrics here instead.
-  #    Zero changes to Prometheus or Grafana either way.
+  # 6. PUSHGATEWAY (FIXED)
   # ===========================================================
   pushgateway:
     image: prom/pushgateway:latest
@@ -179,15 +162,13 @@ services:
     ports:
       - "9091:9091"
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:9091/-/healthy"]
+      test: ["CMD-SHELL", "wget --spider -q http://localhost:9091/metrics || exit 1"]
       interval: 10s
       timeout: 5s
       retries: 5
 
   # ===========================================================
-  # 7. NODE EXPORTER — System Metrics
-  #    Exposes host CPU, memory, disk, network to Prometheus.
-  #    Simulates real APM infrastructure monitoring.
+  # 7. NODE EXPORTER
   # ===========================================================
   node-exporter:
     image: prom/node-exporter:latest
@@ -208,11 +189,7 @@ services:
       - "9100:9100"
 
   # ===========================================================
-  # 8. FAKE APM EXPORTER (Python)
-  #    Simulates application-level metrics:
-  #    error_rate, request_latency, service_uptime, deploys
-  #    V2: Replace this container with real app exporter.
-  #    Pushes to Pushgateway on a schedule.
+  # 8. FAKE APM EXPORTER
   # ===========================================================
   fake-apm-exporter:
     build:
@@ -228,24 +205,17 @@ services:
     environment:
       PUSHGATEWAY_URL: http://pushgateway:9091
       SCRAPE_INTERVAL_SECONDS: 30
-      # Simulate these services
       SERVICES: "payment-service,auth-service,order-service,notification-service"
 
   # ===========================================================
-  # 9. DUMMY DATA SEEDER (Python + Faker)
-  #    Generates 90 days of realistic DORA data:
-  #    - commits, PRs, pipeline runs → SCM/CICD tables
-  #    - incidents → ITSM table
-  #    - links deployments to incidents for CFR calculation
-  #    Runs ONCE on startup then exits.
-  #    V2: Disable this. Enable real DevLake connectors instead.
+  # 9. DUMMY DATA SEEDER
   # ===========================================================
   dummy-data-seeder:
     build:
       context: ./dummy-data
       dockerfile: Dockerfile
     container_name: dora-dummy-seeder
-    restart: "no"   # Run once and exit — data persists in Postgres
+    restart: "no"
     networks:
       - dora-net
     depends_on:
@@ -259,16 +229,12 @@ services:
       POSTGRES_PORT: 5432
       PUSHGATEWAY_URL: http://pushgateway:9091
       DAYS_OF_HISTORY: 90
-      SEED_RANDOM: "false"   # false = deterministic data (same every run)
-      # DORA target ranges (generates data within these realistic bounds)
-      # Cycle time: 1-5 days (hours)
+      SEED_RANDOM: "false"
       CYCLE_TIME_MIN_HRS: 4
       CYCLE_TIME_MAX_HRS: 120
-      # Deploy frequency: 1-5 per day
       DEPLOY_FREQ_MIN_PER_DAY: 1
       DEPLOY_FREQ_MAX_PER_DAY: 5
-      # MTTR: 30 mins to 24 hours
       MTTR_MIN_MINS: 30
       MTTR_MAX_MINS: 1440
-      # CFR: 5-20%
       CFR_TARGET_PERCENT: 10
+
